@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5c400">
+<title>Alerta de bordos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--y:#f5c400;--k:#141414;--r:#d62718;--g:#1f8a3b;--bg:#141414;--card:#1f1f1f;--ink:#f4f4f4;--mut:#a5a5a5}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0}
+button{font:600 17px Barlow,sans-serif;border:0;border-radius:12px;min-height:48px;padding:10px 16px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+input{font:16px Barlow,sans-serif;padding:10px;border-radius:10px;border:1px solid #444;background:#111;color:var(--ink);width:100%}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--y);color:var(--k);padding:14px 16px;display:flex;align-items:center;gap:12px}
+.sign{width:46px;height:46px;flex:none}
+header h1{font-size:30px;line-height:1}
+header p{margin:0;font-size:14px;font-weight:600}
+main{max-width:640px;margin:0 auto;padding:16px}
+.dash{background:var(--card);border-radius:18px;padding:18px;text-align:center;border:3px solid transparent;transition:background .2s}
+.dash.alert{background:var(--r);border-color:#fff;animation:pulse .6s infinite alternate}
+@keyframes pulse{to{background:#8f1208}}
+.speed{font-size:88px;line-height:.9;font-weight:800}
+.unit{color:var(--mut);font-size:15px}
+.dash.alert .unit,.dash.alert .near{color:#fff}
+.near{font-size:24px;margin-top:8px;font-family:"Barlow Condensed",sans-serif;font-weight:600}
+.st{font-size:13px;color:var(--mut);margin-top:6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:14px}
+.go{background:var(--g);color:#fff}
+.go.on{background:#444}
+.add{background:var(--y);color:var(--k);grid-column:1/-1;min-height:72px;font-size:22px;font-family:"Barlow Condensed",sans-serif;font-weight:800}
+.sec{background:#333;color:var(--ink)}
+.dng{background:transparent;color:#ff8b80;border:1px solid #5a2a26;min-height:40px;padding:6px 12px;font-size:15px}
+</style>
+<header>
+<svg class="sign" viewBox="0 0 100 100" aria-hidden="true"><rect x="15" y="15" width="70" height="70" rx="6" transform="rotate(45 50 50)" fill="#f5c400" stroke="#141414" stroke-width="6"/><path d="M24 62h52M34 62c4-14 28-14 32 0" stroke="#141414" stroke-width="7" fill="none" stroke-linecap="round"/></svg>
+<div><h1>Alerta de bordos</h1><p>Marca topes y te aviso antes de llegar</p></div>
+</header>
+<main>
+<section class="dash" id="dash">
+<div class="speed big" id="spd">--</div>
+<div class="unit">km/h</div>
+<div class="near" id="near">Monitoreo apagado</div>
+<div class="st" id="st">Toca “Iniciar” para usar el GPS</div>
+</section>
+<div class="row">
+<button class="go" id="go">▶ Iniciar</button>
+<button class="sec" id="test">🔊 Probar aviso</button>
+<button class="add" id="add">+ REGISTRAR BORDO AQUÍ</button>
+</div>
+
+<style>
+.box{background:var(--card);border-radius:16px;padding:16px;margin-top:16px}
+.box h2{font-size:24px;margin-bottom:8px}
+.lst{list-style:none;margin:0;padding:0}
+.lst li{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #2e2e2e}
+.lst li:first-child{border-top:0}
+.lst .n{flex:1}
+.lst .n b{display:block}
+.lst small{color:var(--mut)}
+.d{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:20px;color:var(--y);white-space:nowrap}
+.empty{color:var(--mut);margin:0}
+.cfg{display:grid;gap:12px}
+.cfg label{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+.cfg .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.btns button{flex:1 1 140px}
+.note{font-size:13px;color:var(--mut);margin-top:10px}
+</style>
+<section class="box">
+<h2>Mis bordos <span id="cnt" style="color:var(--mut);font-size:18px"></span></h2>
+<ul class="lst" id="lst"></ul>
+</section>
+
+<section class="box">
+<h2>Ajustes</h2>
+<div class="cfg">
+<div class="two">
+<label>Avisar a (metros)<input type="number" id="dist" min="30" max="1000" step="10" inputmode="numeric"></label>
+<label>Solo si voy a más de (km/h)<input type="number" id="minv" min="0" max="120" step="5" inputmode="numeric"></label>
+</div>
+<label>Mensaje de voz<input type="text" id="msg"></label>
+</div>
+<div class="btns">
+<button class="sec" id="manual">Agregar por coordenadas</button>
+<button class="sec" id="exp">Respaldar (copiar)</button>
+<button class="sec" id="imp">Restaurar respaldo</button>
+</div>
+<p class="note">Deja la pantalla encendida mientras manejas (la app la mantiene activa si tu navegador lo permite). Los bordos se guardan en este teléfono.</p>
+</section>
+
+<style>
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width:min(92vw,460px);padding:18px}
+dialog::backdrop{background:#000a}
+dialog h2{font-size:24px;margin-bottom:10px}
+dialog textarea{width:100%;min-height:140px;font:14px monospace;background:#111;color:var(--ink);border:1px solid #444;border-radius:10px;padding:8px}
+dialog .btns button:last-child{background:var(--y);color:var(--k)}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--y);color:var(--k);font-weight:600;padding:12px 18px;border-radius:12px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
+.toast.v{opacity:1}
+</style>
+<dialog id="dlg"><h2 id="dt"></h2><div id="db"></div><div class="btns"><button class="sec" id="dno">Cancelar</button><button id="dok">Aceptar</button></div></dialog>
+<div class="toast" id="toast"></div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const K='bordos_v1',KC='bordos_cfg_v1';
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+let bumps=load(K,[]);
+let cfg=Object.assign({dist:150,minv:15,msg:'Bordo adelante, baja la velocidad'},load(KC,{}));
+let watch=null,pos=null,lock=null,alerting=false,actx=null;
+const state={}; // id -> {prev, warned}
+
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const R=6371000,rad=x=>x*Math.PI/180;
+function hav(a,b,c,d){const p=rad(c-a),q=rad(d-b);const h=Math.sin(p/2)**2+Math.cos(rad(a))*Math.cos(rad(c))*Math.sin(q/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+const fmt=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('v');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('v'),2600)}
+
+$('dist').value=cfg.dist;$('minv').value=cfg.minv;$('msg').value=cfg.msg;
+['dist','minv','msg'].forEach(k=>$(k).addEventListener('change',()=>{cfg[k]=k==='msg'?$(k).value:Number($(k).value)||0;save(KC,cfg)}));
+
+function render(){
+  $('cnt').textContent=bumps.length?`(${bumps.length})`:'';
+  if(!bumps.length){$('lst').innerHTML='<li><p class="empty">Aún no hay bordos. Cuando pases por uno, toca “Registrar bordo aquí”.</p></li>';return}
+  const list=bumps.map(b=>({b,d:pos?hav(pos.lat,pos.lon,b.lat,b.lon):null})).sort((x,y)=>(x.d??1e12)-(y.d??1e12));
+  $('lst').innerHTML=list.map(({b,d})=>`<li><div class="n"><b>${esc(b.name)}</b><small>${b.lat.toFixed(5)}, ${b.lon.toFixed(5)}</small></div>${d!=null?`<span class="d">${fmt(d)}</span>`:''}<button class="dng" data-ren="${b.id}" aria-label="Renombrar">✎</button><button class="dng" data-del="${b.id}" aria-label="Borrar">✕</button></li>`).join('');
+}
+$('lst').addEventListener('click',e=>{
+  const del=e.target.closest('[data-del]'),ren=e.target.closest('[data-ren]');
+  if(del){const b=bumps.find(x=>x.id==del.dataset.del);ask('¿Borrar bordo?',`<p>${esc(b.name)}</p>`,()=>{bumps=bumps.filter(x=>x!==b);save(K,bumps);render()})}
+  if(ren){const b=bumps.find(x=>x.id==ren.dataset.ren);ask('Nombre del bordo',`<input id="nn" value="${esc(b.name)}">`,()=>{b.name=$('nn').value.trim()||b.name;save(K,bumps);render()})}
+});
+
+// diálogo propio
+let onOk=null;
+function ask(t,html,ok){$('dt').textContent=t;$('db').innerHTML=html;onOk=ok;$('dlg').showModal()}
+$('dno').onclick=()=>$('dlg').close();
+$('dok').onclick=()=>{const f=onOk;$('dlg').close();f&&f()};
+
+// sonido + voz + vibración
+function beep(){
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();
+    [0,.25,.5].forEach(t=>{const o=actx.createOscillator(),g=actx.createGain();o.type='square';o.frequency.value=880;g.gain.setValueAtTime(.25,actx.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+t+.2);o.connect(g).connect(actx.destination);o.start(actx.currentTime+t);o.stop(actx.currentTime+t+.2)})}catch(e){}
+}
+function speak(t){if(window.Android){try{Android.speak(t);return}catch(e){}}try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-MX';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
+function fire(d,name){
+  beep();try{window.Android?Android.vibrate(1500):navigator.vibrate&&navigator.vibrate([400,150,400,150,400])}catch(e){}
+  setTimeout(()=>speak(`${cfg.msg}. ${Math.round(d/10)*10} metros.`),700);
+  alerting=true;$('dash').classList.add('alert');
+  clearTimeout(fire._t);fire._t=setTimeout(()=>{alerting=false;$('dash').classList.remove('alert')},6000);
+}
+$('test').onclick=()=>{fire(cfg.dist,'Prueba');$('near').textContent='⚠ Prueba de aviso'};
+
+// GPS
+async function keepAwake(){try{lock=await navigator.wakeLock.request('screen')}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(watch!==null&&document.visibilityState==='visible')keepAwake()});
+
+function onPos(p){
+  const c=p.coords;
+  pos={lat:c.latitude,lon:c.longitude,acc:c.accuracy,t:p.timestamp};
+  let v=c.speed!=null&&c.speed>=0?c.speed*3.6:null;
+  if(v==null&&onPos.last){const dt=(p.timestamp-onPos.last.t)/1000;if(dt>0)v=hav(onPos.last.lat,onPos.last.lon,pos.lat,pos.lon)/dt*3.6}
+  onPos.last=pos;
+  $('spd').textContent=v!=null?Math.round(v):'--';
+  $('st').textContent=`GPS ±${Math.round(c.accuracy)} m`;
+  let nearest=null;
+  for(const b of bumps){
+    const d=hav(pos.lat,pos.lon,b.lat,b.lon),s=state[b.id]||(state[b.id]={prev:null,warned:false});
+    const approaching=s.prev!=null&&d<s.prev-1;
+    if(!s.warned&&d<=cfg.dist&&d>8&&approaching&&(v==null||v>=cfg.minv)){s.warned=true;fire(d,b.name)}
+    if(d>cfg.dist*1.6||(s.prev!=null&&d>s.prev+15&&d>40))s.warned=false; // ya pasó o se alejó
+    s.prev=d;
+    if(!nearest||d<nearest.d)nearest={d,b};
+  }
+  if(!alerting)$('near').textContent=nearest?`Próximo: ${nearest.b.name} · ${fmt(nearest.d)}`:'Sin bordos registrados';
+  else if(nearest)$('near').textContent=`⚠ ${nearest.b.name} · ${fmt(nearest.d)}`;
+  render();
+}
+function onErr(e){$('st').textContent=e.code===1?'Permiso de ubicación negado. Actívalo en el navegador.':'Buscando señal GPS…'}
+$('go').onclick=()=>{
+  if(!('geolocation' in navigator)){toast('Este navegador no tiene GPS');return}
+  if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;try{lock&&lock.release()}catch(e){}
+    $('go').textContent='▶ Iniciar';$('go').classList.remove('on');$('near').textContent='Monitoreo apagado';$('spd').textContent='--';return}
+  try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
+  speak('Monitoreo iniciado');
+  watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  keepAwake();$('go').textContent='■ Detener';$('go').classList.add('on');$('near').textContent='Buscando GPS…';
+};
+
+function addBump(lat,lon,name){
+  const b={id:Date.now(),lat,lon,name:name||`Bordo ${bumps.length+1}`,t:new Date().toLocaleString('es-MX')};
+  bumps.push(b);save(K,bumps);state[b.id]={prev:0,warned:true};render();
+  toast(`✔ ${b.name} guardado`);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}
+}
+$('add').onclick=()=>{
+  if(pos&&Date.now()-pos.t<10000){addBump(pos.lat,pos.lon);return}
+  if(!('geolocation' in navigator)){toast('Sin GPS');return}
+  toast('Obteniendo ubicación…');
+  navigator.geolocation.getCurrentPosition(p=>addBump(p.coords.latitude,p.coords.longitude),onErr,{enableHighAccuracy:true,timeout:15000,maximumAge:5000});
+};
+$('manual').onclick=()=>ask('Agregar por coordenadas','<p class="note" style="margin-top:0">Pega las coordenadas de Google Maps (ej. 19.43260, -99.13320)</p><input id="cc" placeholder="lat, lon"><div style="height:8px"></div><input id="cn" placeholder="Nombre (opcional)">',()=>{
+  const m=$('cc').value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
+  if(!m){toast('Coordenadas no válidas');return}addBump(+m[1],+m[2],$('cn').value.trim());
+});
+$('exp').onclick=()=>{const txt=JSON.stringify(bumps);ask('Respaldo','<p class="note" style="margin-top:0">Copia este texto y guárdalo (WhatsApp, notas…)</p><textarea id="ta" readonly></textarea>',async()=>{try{await navigator.clipboard.writeText(txt);toast('Copiado')}catch(e){$('ta').select()}});$('ta').value=txt;$('dok').textContent='Copiar'};
+$('imp').onclick=()=>ask('Restaurar respaldo','<p class="note" style="margin-top:0">Pega aquí el texto del respaldo. Se agregará a tus bordos.</p><textarea id="ta"></textarea>',()=>{
+  try{const arr=JSON.parse($('ta').value);let n=0;for(const b of arr){if(typeof b.lat==='number'&&typeof b.lon==='number'&&!bumps.some(x=>hav(x.lat,x.lon,b.lat,b.lon)<5)){bumps.push({id:Date.now()+n,lat:b.lat,lon:b.lon,name:String(b.name||'Bordo'),t:b.t||''});n++}}save(K,bumps);render();toast(`${n} bordos agregados`)}catch(e){toast('Texto no válido')}
+});
+$('dlg').addEventListener('close',()=>{$('dok').textContent='Aceptar'});
+render();
+}
+</script>
+</body>
+</html>

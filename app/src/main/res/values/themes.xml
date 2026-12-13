@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Bordos" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:statusBarColor">#F5C400</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#141414</item>
+    </style>
+</resources>
