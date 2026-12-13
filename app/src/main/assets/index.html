@@ -140,6 +140,7 @@ const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){re
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let bumps=load(K,[]);
 let cfg=Object.assign({dist:150,minv:15,msg:'Bordo adelante, baja la velocidad'},load(KC,{}));
+const NATIVE=!!(window.Android&&Android.startGps);let gpsState='wait',waitAdd=false;
 let watch=null,pos=null,lock=null,alerting=false,actx=null;
 const state={}; // id -> {prev, warned}
 
@@ -191,7 +192,7 @@ document.addEventListener('visibilitychange',()=>{if(watch!==null&&document.visi
 
 function onPos(p){
   const c=p.coords;
-  pos={lat:c.latitude,lon:c.longitude,acc:c.accuracy,t:p.timestamp};
+  pos={lat:c.latitude,lon:c.longitude,acc:c.accuracy,t:Date.now()};
   let v=c.speed!=null&&c.speed>=0?c.speed*3.6:null;
   if(v==null&&onPos.last){const dt=(p.timestamp-onPos.last.t)/1000;if(dt>0)v=hav(onPos.last.lat,onPos.last.lon,pos.lat,pos.lon)/dt*3.6}
   onPos.last=pos;moveMe();
@@ -212,12 +213,12 @@ function onPos(p){
 }
 function onErr(e){$('st').textContent=e.code===1?'Permiso de ubicación negado. Actívalo en el navegador.':'Buscando señal GPS…'}
 $('go').onclick=()=>{
-  if(!('geolocation' in navigator)){toast('Este navegador no tiene GPS');return}
-  if(watch!==null){navigator.geolocation.clearWatch(watch);watch=null;try{lock&&lock.release()}catch(e){}
+  if(!NATIVE&&!('geolocation' in navigator)){toast('Este navegador no tiene GPS');return}
+  if(watch!==null){if(!NATIVE)navigator.geolocation.clearWatch(watch);watch=null;try{lock&&lock.release()}catch(e){}
     $('go').textContent='▶ Iniciar';$('go').classList.remove('on');$('near').textContent='Monitoreo apagado';$('spd').textContent='--';return}
   try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}
   speak('Monitoreo iniciado');
-  watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+  if(NATIVE){Android.startGps();watch=1}else watch=navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:15000});
   keepAwake();$('go').textContent='■ Detener';$('go').classList.add('on');$('near').textContent='Buscando GPS…';
 };
 
@@ -227,11 +228,33 @@ function addBump(lat,lon,name){
   toast(`✔ ${b.name} guardado`);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}
 }
 $('add').onclick=()=>{
-  if(pos&&Date.now()-pos.t<10000){addBump(pos.lat,pos.lon);return}
-  if(!('geolocation' in navigator)){toast('Sin GPS');return}
-  toast('Obteniendo ubicación…');
-  navigator.geolocation.getCurrentPosition(p=>addBump(p.coords.latitude,p.coords.longitude),onErr,{enableHighAccuracy:true,timeout:15000,maximumAge:5000});
+  if(pos&&Date.now()-pos.t<15000){addBump(pos.lat,pos.lon);return}
+  if(gpsState==='denied'){gpsProblem();return}
+  if(gpsState==='off'){gpsProblem();return}
+  waitAdd=true;toast('Esperando señal GPS… se guardará en cuanto la tenga');
+  $('add').textContent='⏳ BUSCANDO GPS…';
+  if(NATIVE)Android.startGps();
+  else if('geolocation' in navigator)navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};gotFix()},e=>{gpsState=e.code===1?'denied':'wait';gpsProblem()},{enableHighAccuracy:true,timeout:30000,maximumAge:5000});
+  clearTimeout(waitAdd._t);waitAdd._t=setTimeout(()=>{if(waitAdd){waitAdd=false;resetAdd();toast('No hay señal GPS. Sal a cielo abierto o agrégalo en el mapa.')}},30000);
 };
+function resetAdd(){$('add').textContent='+ REGISTRAR BORDO AQUÍ'}
+function gotFix(){if(waitAdd){waitAdd=false;resetAdd();addBump(pos.lat,pos.lon)}moveMe()}
+function gpsProblem(){
+  const t=gpsState==='denied'?'La app no tiene permiso de ubicación.':'La ubicación del teléfono está apagada.';
+  $('st').textContent=t;waitAdd=false;resetAdd();
+  if(NATIVE)ask('Necesito tu ubicación',`<p>${t} Toca Aceptar para abrir los ajustes y activarla.</p>`,()=>Android.openSettings());
+  else toast(t);
+}
+// Puente con el GPS nativo de Android
+window.onNativePos=(lat,lon,acc,spd,t)=>{
+  gpsState='ok';
+  const p={coords:{latitude:lat,longitude:lon,accuracy:acc,speed:spd},timestamp:t};
+  if(watch!==null)onPos(p);
+  else{pos={lat,lon,acc,t};$('st').textContent=`GPS ±${Math.round(acc)} m`;render()}
+  gotFix();
+};
+window.onNativeState=s=>{gpsState=s;if(s!=='ok')gpsProblem()};
+
 $('manual').onclick=()=>ask('Agregar por coordenadas','<p class="note" style="margin-top:0">Pega las coordenadas de Google Maps (ej. 19.43260, -99.13320)</p><input id="cc" placeholder="lat, lon"><div style="height:8px"></div><input id="cn" placeholder="Nombre (opcional)">',()=>{
   const m=$('cc').value.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);
   if(!m){toast('Coordenadas no válidas');return}addBump(+m[1],+m[2],$('cn').value.trim());
@@ -254,7 +277,8 @@ function initMap(){
     ask('Agregar bordo aquí',`<p class="note" style="margin-top:0">${lat.toFixed(5)}, ${lng.toFixed(5)}</p><input id="mn" placeholder="Nombre (opcional)">`,()=>{addBump(lat,lng,$('mn').value.trim());setAdd(false)});
   });
   map.on('dragstart',()=>{follow=false});
-  if(!pos&&'geolocation' in navigator)navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:p.timestamp};moveMe();if(!bumps.length)map.setView([pos.lat,pos.lon],16)},()=>{},{enableHighAccuracy:true,timeout:15000});
+  if(NATIVE)Android.startGps();
+  else if(!pos&&'geolocation' in navigator)navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:p.timestamp};moveMe();if(!bumps.length)map.setView([pos.lat,pos.lon],16)},()=>{},{enableHighAccuracy:true,timeout:15000});
   drawMap();
 }
 function drawMap(){
