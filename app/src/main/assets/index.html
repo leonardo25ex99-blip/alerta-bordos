@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#f5c400">
 <title>Alerta de bordos</title>
+<link rel="stylesheet" href="leaflet.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -56,6 +57,26 @@ main{max-width:640px;margin:0 auto;padding:16px}
 <button class="sec" id="test">🔊 Probar aviso</button>
 <button class="add" id="add">+ REGISTRAR BORDO AQUÍ</button>
 </div>
+
+<style>
+.mapbox{margin-top:16px;background:var(--card);border-radius:16px;overflow:hidden}
+.mapbar{display:flex;align-items:center;gap:8px;padding:10px 12px;flex-wrap:wrap}
+.mapbar h2{font-size:24px;flex:1}
+.mapbar button{min-height:44px;padding:6px 12px;font-size:15px}
+.mapbar .on{background:var(--y);color:var(--k)}
+#map{height:min(60vh,460px);background:#ddd}
+.hint{font-size:13px;color:var(--mut);padding:8px 12px}
+.hint.on{background:var(--y);color:var(--k);font-weight:600}
+.bm{background:var(--y);border:3px solid var(--k);width:26px!important;height:26px!important;transform:rotate(45deg);border-radius:4px;box-shadow:0 2px 6px #0008}
+.me{background:#1e7cff;border:3px solid #fff;border-radius:50%;width:20px!important;height:20px!important;box-shadow:0 0 0 6px #1e7cff44}
+.leaflet-popup-content{font:15px Barlow,sans-serif;margin:12px}
+.leaflet-popup-content button{min-height:36px;padding:4px 10px;font-size:14px;margin-top:6px}
+</style>
+<section class="mapbox">
+<div class="mapbar"><h2>Mapa</h2><button class="sec" id="madd">＋ Agregar en mapa</button><button class="sec" id="mme">◎ Yo</button></div>
+<div id="map"></div>
+<div class="hint" id="hint">Toca “Agregar en mapa” y luego toca el lugar exacto del bordo.</div>
+</section>
 
 <style>
 .box{background:var(--card);border-radius:16px;padding:16px;margin-top:16px}
@@ -110,6 +131,7 @@ dialog .btns button:last-child{background:var(--y);color:var(--k)}
 <div class="toast" id="toast"></div>
 </main>
 
+<script src="leaflet.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -131,6 +153,7 @@ $('dist').value=cfg.dist;$('minv').value=cfg.minv;$('msg').value=cfg.msg;
 ['dist','minv','msg'].forEach(k=>$(k).addEventListener('change',()=>{cfg[k]=k==='msg'?$(k).value:Number($(k).value)||0;save(KC,cfg)}));
 
 function render(){
+  drawMap();
   $('cnt').textContent=bumps.length?`(${bumps.length})`:'';
   if(!bumps.length){$('lst').innerHTML='<li><p class="empty">Aún no hay bordos. Cuando pases por uno, toca “Registrar bordo aquí”.</p></li>';return}
   const list=bumps.map(b=>({b,d:pos?hav(pos.lat,pos.lon,b.lat,b.lon):null})).sort((x,y)=>(x.d??1e12)-(y.d??1e12));
@@ -171,7 +194,7 @@ function onPos(p){
   pos={lat:c.latitude,lon:c.longitude,acc:c.accuracy,t:p.timestamp};
   let v=c.speed!=null&&c.speed>=0?c.speed*3.6:null;
   if(v==null&&onPos.last){const dt=(p.timestamp-onPos.last.t)/1000;if(dt>0)v=hav(onPos.last.lat,onPos.last.lon,pos.lat,pos.lon)/dt*3.6}
-  onPos.last=pos;
+  onPos.last=pos;moveMe();
   $('spd').textContent=v!=null?Math.round(v):'--';
   $('st').textContent=`GPS ±${Math.round(c.accuracy)} m`;
   let nearest=null;
@@ -217,6 +240,47 @@ $('exp').onclick=()=>{const txt=JSON.stringify(bumps);ask('Respaldo','<p class="
 $('imp').onclick=()=>ask('Restaurar respaldo','<p class="note" style="margin-top:0">Pega aquí el texto del respaldo. Se agregará a tus bordos.</p><textarea id="ta"></textarea>',()=>{
   try{const arr=JSON.parse($('ta').value);let n=0;for(const b of arr){if(typeof b.lat==='number'&&typeof b.lon==='number'&&!bumps.some(x=>hav(x.lat,x.lon,b.lat,b.lon)<5)){bumps.push({id:Date.now()+n,lat:b.lat,lon:b.lon,name:String(b.name||'Bordo'),t:b.t||''});n++}}save(K,bumps);render();toast(`${n} bordos agregados`)}catch(e){toast('Texto no válido')}
 });
+// ---------- MAPA ----------
+let map=null,layer=null,me=null,addMode=false,follow=true;
+function initMap(){
+  if(!window.L||map)return;
+  const c=bumps.length?[bumps[bumps.length-1].lat,bumps[bumps.length-1].lon]:[23.6,-102.5];
+  map=L.map('map',{zoomControl:true}).setView(c,bumps.length?16:5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+  layer=L.layerGroup().addTo(map);
+  map.on('click',e=>{
+    if(!addMode)return;
+    const {lat,lng}=e.latlng;
+    ask('Agregar bordo aquí',`<p class="note" style="margin-top:0">${lat.toFixed(5)}, ${lng.toFixed(5)}</p><input id="mn" placeholder="Nombre (opcional)">`,()=>{addBump(lat,lng,$('mn').value.trim());setAdd(false)});
+  });
+  map.on('dragstart',()=>{follow=false});
+  if(!pos&&'geolocation' in navigator)navigator.geolocation.getCurrentPosition(p=>{pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,t:p.timestamp};moveMe();if(!bumps.length)map.setView([pos.lat,pos.lon],16)},()=>{},{enableHighAccuracy:true,timeout:15000});
+  drawMap();
+}
+function drawMap(){
+  if(!map)return;layer.clearLayers();
+  const ic=L.divIcon({className:'bm',iconSize:[26,26]});
+  bumps.forEach(b=>{
+    const m=L.marker([b.lat,b.lon],{icon:ic}).addTo(layer);
+    m.bindPopup(`<b>${esc(b.name)}</b><br><small>${esc(b.t||'')}</small><br><button class="dng" data-mdel="${b.id}">Borrar</button>`);
+    L.circle([b.lat,b.lon],{radius:cfg.dist,color:'#f5c400',weight:1,fillOpacity:.06,interactive:false}).addTo(layer);
+  });
+}
+function moveMe(){
+  if(!map||!pos)return;
+  if(!me)me=L.marker([pos.lat,pos.lon],{icon:L.divIcon({className:'me',iconSize:[20,20]}),zIndexOffset:1000}).addTo(map);
+  else me.setLatLng([pos.lat,pos.lon]);
+  if(follow&&watch!==null)map.panTo([pos.lat,pos.lon],{animate:true});
+}
+function setAdd(v){addMode=v;$('madd').classList.toggle('on',v);$('hint').classList.toggle('on',v);
+  $('hint').textContent=v?'Toca en el mapa el lugar exacto del bordo':'Toca “Agregar en mapa” y luego toca el lugar exacto del bordo.';
+  $('map').style.cursor=v?'crosshair':''}
+$('madd').onclick=()=>setAdd(!addMode);
+$('mme').onclick=()=>{follow=true;if(pos&&map)map.setView([pos.lat,pos.lon],17);else toast('Buscando tu ubicación…')};
+$('map').addEventListener('click',e=>{const d=e.target.closest('[data-mdel]');if(!d)return;
+  const b=bumps.find(x=>x.id==d.dataset.mdel);if(b){map.closePopup();ask('¿Borrar bordo?',`<p>${esc(b.name)}</p>`,()=>{bumps=bumps.filter(x=>x!==b);save(K,bumps);render()})}});
+$('dist').addEventListener('change',drawMap);
+initMap();
 $('dlg').addEventListener('close',()=>{$('dok').textContent='Aceptar'});
 render();
 }
