@@ -94,6 +94,12 @@ main{max-width:640px;margin:0 auto;padding:16px}
 .cfg .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
 .btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .btns button{flex:1 1 140px}
+.sw{display:flex!important;align-items:center;justify-content:space-between;gap:12px;color:var(--ink)!important;font-size:16px!important;min-height:48px;cursor:pointer}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw i{flex:none;width:52px;height:30px;border-radius:15px;background:#444;position:relative;transition:background .2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw input:checked+i{background:var(--g)}.sw input:checked+i::after{transform:translateX(22px)}
+.sw input:focus-visible+i{outline:3px solid var(--y);outline-offset:2px}
 .note{font-size:13px;color:var(--mut);margin-top:10px}
 </style>
 <section class="box">
@@ -109,6 +115,8 @@ main{max-width:640px;margin:0 auto;padding:16px}
 <label>Solo si voy a más de (km/h)<input type="number" id="minv" min="0" max="120" step="5" inputmode="numeric"></label>
 </div>
 <label>Mensaje de voz<input type="text" id="msg"></label>
+<label>Contar como bordos seguidos si están a menos de (metros)<input type="number" id="grp" min="30" max="1000" step="10" inputmode="numeric"></label>
+<label class="sw"><span>Decir “Ya pasaste el bordo” (si hay más seguidos, igual te dice cuántos faltan)</span><input type="checkbox" id="passed" role="switch"><i></i></label>
 </div>
 <div class="btns">
 <button class="sec" id="manual">Agregar por coordenadas</button>
@@ -139,7 +147,7 @@ const K='bordos_v1',KC='bordos_cfg_v1';
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let bumps=load(K,[]);
-let cfg=Object.assign({dist:150,minv:15,msg:'Bordo adelante, baja la velocidad'},load(KC,{}));
+let cfg=Object.assign({dist:150,minv:15,grp:200,passed:true,msg:'Bordo adelante, baja la velocidad'},load(KC,{}));
 const NATIVE=!!(window.Android&&Android.startGps);let gpsState='wait',waitAdd=false;
 let watch=null,pos=null,lock=null,alerting=false,actx=null;
 const state={}; // id -> {prev, warned}
@@ -151,7 +159,9 @@ const fmt=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('v');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('v'),2600)}
 
 $('dist').value=cfg.dist;$('minv').value=cfg.minv;$('msg').value=cfg.msg;
-['dist','minv','msg'].forEach(k=>$(k).addEventListener('change',()=>{cfg[k]=k==='msg'?$(k).value:Number($(k).value)||0;save(KC,cfg)}));
+$('grp').value=cfg.grp;$('passed').checked=cfg.passed;
+$('passed').addEventListener('change',()=>{cfg.passed=$('passed').checked;save(KC,cfg);toast(cfg.passed?'Aviso de bordo pasado activado':'Aviso de bordo pasado desactivado')});
+['dist','minv','msg','grp'].forEach(k=>$(k).addEventListener('change',()=>{cfg[k]=k==='msg'?$(k).value:Number($(k).value)||0;save(KC,cfg)}));
 
 function render(){
   drawMap();
@@ -178,9 +188,14 @@ function beep(){
     [0,.25,.5].forEach(t=>{const o=actx.createOscillator(),g=actx.createGain();o.type='square';o.frequency.value=880;g.gain.setValueAtTime(.25,actx.currentTime+t);g.gain.exponentialRampToValueAtTime(.001,actx.currentTime+t+.2);o.connect(g).connect(actx.destination);o.start(actx.currentTime+t);o.stop(actx.currentTime+t+.2)})}catch(e){}
 }
 function speak(t){if(window.Android){try{Android.speak(t);return}catch(e){}}try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='es-MX';u.rate=1.05;speechSynthesis.speak(u)}catch(e){}}
-function fire(d,name){
+function group(b){
+  const out=[b],q=[b];
+  while(q.length){const a=q.pop();for(const x of bumps){if(!out.includes(x)&&hav(a.lat,a.lon,x.lat,x.lon)<=cfg.grp){out.push(x);q.push(x)}}}
+  return out;
+}
+function fire(d,name,phrase){
   beep();try{window.Android?Android.vibrate(1500):navigator.vibrate&&navigator.vibrate([400,150,400,150,400])}catch(e){}
-  setTimeout(()=>speak(`${cfg.msg}. ${Math.round(d/10)*10} metros.`),700);
+  setTimeout(()=>speak(phrase||`${cfg.msg}. ${Math.round(d/10)*10} metros.`),700);
   alerting=true;$('dash').classList.add('alert');
   clearTimeout(fire._t);fire._t=setTimeout(()=>{alerting=false;$('dash').classList.remove('alert')},6000);
 }
@@ -198,14 +213,44 @@ function onPos(p){
   onPos.last=pos;moveMe();
   $('spd').textContent=v!=null?Math.round(v):'--';
   $('st').textContent=`GPS ±${Math.round(c.accuracy)} m`;
-  let nearest=null;
+  let nearest=null;const dd={};
   for(const b of bumps){
-    const d=hav(pos.lat,pos.lon,b.lat,b.lon),s=state[b.id]||(state[b.id]={prev:null,warned:false});
-    const approaching=s.prev!=null&&d<s.prev-1;
-    if(!s.warned&&d<=cfg.dist&&d>8&&approaching&&(v==null||v>=cfg.minv)){s.warned=true;fire(d,b.name)}
-    if(d>cfg.dist*1.6||(s.prev!=null&&d>s.prev+15&&d>40))s.warned=false; // ya pasó o se alejó
-    s.prev=d;
+    const d=hav(pos.lat,pos.lon,b.lat,b.lon),s=state[b.id]||(state[b.id]={prev:null,warned:false,min:1e9,passed:false});
+    s.appr=s.prev!=null&&d<s.prev-1;s.d=d;dd[b.id]=d;
     if(!nearest||d<nearest.d)nearest={d,b};
+  }
+  for(const b of bumps){
+    const s=state[b.id],d=s.d;
+    // 1) Aviso al acercarse (agrupa bordos seguidos)
+    if(!s.warned&&d<=cfg.dist&&d>8&&s.appr&&(v==null||v>=cfg.minv)){
+      const g=group(b).filter(x=>{const t=state[x.id];return !t.passed&&t.d>=d-20&&(t.appr||x===b)});
+      g.forEach(x=>{state[x.id].warned=true;state[x.id].grp=g.map(y=>y.id)});
+      if(g.length>1){
+        const far=Math.max(...g.map(x=>state[x.id].d));
+        fire(d,b.name,`Atención. Tienes ${g.length} bordos seguidos en los próximos ${Math.round(far/10)*10} metros. ${cfg.msg}.`);
+        $('near').textContent=`⚠ ${g.length} bordos en ${fmt(far)}`;
+      }else fire(d,b.name);
+    }
+    // 2) Detectar que ya lo pasaste
+    if(s.warned||d<cfg.dist){
+      s.min=Math.min(s.min,d);
+      if(!s.passed&&s.min<=40&&d>s.min+12){
+        s.passed=true;
+        const rest=(s.grp||[]).filter(id=>id!==b.id&&state[id]&&!state[id].passed);
+        const head=cfg.passed?'Ya pasaste el bordo. ':'';
+        if(rest.length){
+          const nx=Math.round(Math.min(...rest.map(id=>state[id].d))/10)*10;
+          speak(head+(rest.length===1?`Te falta otro a ${nx} metros.`:`Te faltan ${rest.length}. El siguiente a ${nx} metros.`));
+          $('near').textContent=`Falta${rest.length>1?'n '+rest.length:' 1'} · siguiente a ${nx} m`;
+        }else if(cfg.passed){
+          speak(s.grp&&s.grp.length>1?'Ya pasaste el último bordo.':'Ya pasaste el bordo.');
+          toast('✔ Bordo pasado');
+        }
+      }
+    }
+    // 3) Reiniciar cuando ya te alejaste
+    if(d>cfg.dist*1.6&&s.prev!=null&&d>s.prev){s.warned=false;s.passed=false;s.min=1e9;s.grp=null}
+    s.prev=d;
   }
   if(!alerting)$('near').textContent=nearest?`Próximo: ${nearest.b.name} · ${fmt(nearest.d)}`:'Sin bordos registrados';
   else if(nearest)$('near').textContent=`⚠ ${nearest.b.name} · ${fmt(nearest.d)}`;
@@ -224,7 +269,7 @@ $('go').onclick=()=>{
 
 function addBump(lat,lon,name){
   const b={id:Date.now(),lat,lon,name:name||`Bordo ${bumps.length+1}`,t:new Date().toLocaleString('es-MX')};
-  bumps.push(b);save(K,bumps);state[b.id]={prev:0,warned:true};render();
+  bumps.push(b);save(K,bumps);state[b.id]={prev:0,warned:true,min:1e9,passed:true};render();
   toast(`✔ ${b.name} guardado`);try{navigator.vibrate&&navigator.vibrate(120)}catch(e){}
 }
 $('add').onclick=()=>{
